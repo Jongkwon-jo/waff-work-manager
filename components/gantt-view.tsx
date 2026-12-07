@@ -197,7 +197,7 @@ const DETAIL_PANEL_MIN_WIDTH = 620
 const DETAIL_PANEL_MAX_WIDTH = 900
 const COMPACT_VIEWPORT_BREAKPOINT = 1024
 const MOBILE_VIEWPORT_BREAKPOINT = 640
-const HEADER_APPROX_HEIGHT = 110
+// Border-box heights used by both the desktop rows and scroll spacers.
 const PROJECT_ROW_HEIGHT = 36
 const TASK_ROW_HEIGHT = 36
 const VIRTUAL_OVERSCAN_ROWS = 20
@@ -481,6 +481,7 @@ export function GanttView({
   const stickyHeaderRef = useRef<HTMLDivElement>(null)
   const scrollRafRef = useRef<number | null>(null)
   const pendingScrollTopRef = useRef(0)
+  const lastScrolledHighlightRef = useRef<string | null>(null)
   const touchStartXRef = useRef<number | null>(null)
   const touchStartYRef = useRef<number | null>(null)
   const touchStartTimelineScrollLeftRef = useRef(0)
@@ -1618,29 +1619,32 @@ export function GanttView({
   }, [highlightedTaskId, taskById])
 
   useEffect(() => {
-    if (!highlightedTaskId) return
+    if (!highlightedTaskId) {
+      lastScrolledHighlightRef.current = null
+      return
+    }
+    if (lastScrolledHighlightRef.current === highlightedTaskId) return
     const container = scrollContainerRef.current
-    if (!container) return
+    const header = stickyHeaderRef.current
+    if (!container || !header) return
 
     let cursorY = 0
     for (const project of filteredProjects) {
-      const taskIndex = project.tasks.findIndex((task) => task.id === highlightedTaskId)
-      if (taskIndex >= 0) {
-        const targetTop = Math.max(
-          0,
-          HEADER_APPROX_HEIGHT + cursorY + PROJECT_ROW_HEIGHT + taskIndex * TASK_ROW_HEIGHT - viewportHeight / 2,
-        )
-        container.scrollTo({ top: targetTop, behavior: "smooth" })
-        pendingScrollTopRef.current = targetTop
-        setScrollTop((prev) => (prev === targetTop ? prev : targetTop))
-        scrollTaskRowIntoView(highlightedTaskId)
-        return
+      if (!collapsedProjectIds.has(project.id)) {
+        const taskIndex = project.tasks.findIndex((task) => task.id === highlightedTaskId)
+        if (taskIndex >= 0) {
+          const headerHeight = header.offsetHeight + PROJECT_ROW_HEIGHT
+          const rowCenter = cursorY + headerHeight + (taskIndex + 0.5) * TASK_ROW_HEIGHT
+          const viewportCenter = (headerHeight + container.clientHeight) / 2
+          lastScrolledHighlightRef.current = highlightedTaskId
+          container.scrollTo({ top: Math.max(0, rowCenter - viewportCenter), behavior: "smooth" })
+          return
+        }
+        cursorY += project.tasks.length * TASK_ROW_HEIGHT
       }
-
-      const taskCount = collapsedProjectIds.has(project.id) ? 0 : project.tasks.length
-      cursorY += PROJECT_ROW_HEIGHT + taskCount * TASK_ROW_HEIGHT
+      cursorY += PROJECT_ROW_HEIGHT
     }
-  }, [collapsedProjectIds, filteredProjects, highlightedTaskId, viewportHeight])
+  }, [collapsedProjectIds, filteredProjects, highlightedTaskId, isMobileViewport])
 
   const taskChangeHistoryById = useMemo(() => {
     const currentEmail = currentUserEmail.trim().toLowerCase()
@@ -1950,7 +1954,7 @@ export function GanttView({
 
   const virtualizedBody = useMemo(() => {
     const overscanPx = VIRTUAL_OVERSCAN_ROWS * TASK_ROW_HEIGHT
-    const bodyScrollTop = Math.max(0, scrollTop - HEADER_APPROX_HEIGHT)
+    const bodyScrollTop = Math.max(0, scrollTop - stickyBodyTop)
     const windowTop = Math.max(0, bodyScrollTop - overscanPx)
     const windowBottom = bodyScrollTop + viewportHeight + overscanPx
 
@@ -2009,7 +2013,7 @@ export function GanttView({
     const bottomSpacer = items.length > 0 ? Math.max(0, totalHeight - items[items.length - 1].endY) : 0
 
     return { items, topSpacer, bottomSpacer }
-  }, [filteredProjects, collapsedProjectIds, scrollTop, viewportHeight])
+  }, [filteredProjects, collapsedProjectIds, scrollTop, stickyBodyTop, viewportHeight])
 
   const getBarPosition = (task: Task) => {
     const span = getGanttTaskDaySpan(task, dayIndexByDate)
@@ -2604,17 +2608,19 @@ export function GanttView({
                   {(() => {
                     const hasHiddenProjectTasks = hasHiddenInProjectById(project.id)
                     const isProjectHidden = hiddenProjectIds.has(project.id)
-                    const isHiddenProjectLoading = loadingHiddenTaskProjectIdSet.has(project.id)
+                    const hiddenTasksLabel = loadingHiddenTaskProjectIdSet.has(project.id)
+                      ? "숨김 항목 불러오는 중"
+                      : expandedHiddenProjectIds.has(project.id) ? "숨기기" : "숨긴 항목"
                     return (
                   <div
                     data-gantt-project-id={project.id}
                     className={cn(
-                      "sticky z-30 flex min-h-9 border-b border-border",
+                      "sticky z-30 box-border flex border-b border-border",
                       PROJECT_HEADER_ROW_BG_CLASS,
                       (isProjectHidden || projectDrag.sourceId === project.id) && "opacity-70",
                       dragOverProjectHeaderId === project.id && "ring-2 ring-blue-400/70 ring-inset",
                     )}
-                    style={{ top: stickyBodyTop }}
+                    style={{ top: stickyBodyTop, height: PROJECT_ROW_HEIGHT }}
                     onDragOver={(e) => {
                       if (!canDropOnProjectHeader(project.id)) return
                       e.preventDefault()
@@ -2641,7 +2647,7 @@ export function GanttView({
                     )}
                     <div
                       className={cn(
-                        "sticky left-0 z-30 flex shrink-0 items-center gap-2 border-r border-border px-4 py-1.5 shadow-[2px_0_5px_rgba(0,0,0,0.05)] overflow-visible",
+                        "sticky left-0 z-30 flex shrink-0 items-center gap-2 border-r border-border px-4 shadow-[2px_0_5px_rgba(0,0,0,0.05)] overflow-visible",
                         PROJECT_HEADER_ROW_BG_CLASS,
                       )}
                       style={{ width: leftPanelWidth }}
@@ -2656,7 +2662,7 @@ export function GanttView({
                       <button
                         type="button"
                         onClick={() => toggleProjectCollapse(project.id)}
-                        className="flex h-5 w-5 items-center justify-center rounded text-white hover:bg-white/15"
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-white hover:bg-white/15"
                         aria-label={isProjectCollapsed ? "Expand project" : "Collapse project"}
                       >
                         {isProjectCollapsed ? (
@@ -2666,7 +2672,7 @@ export function GanttView({
                         )}
                       </button>
                       <ProjectTypeBadge type={project.type} />
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
                         {canEdit ? (
                             <EditProjectDialog
                               project={project}
@@ -2700,7 +2706,7 @@ export function GanttView({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-6 w-6 text-white hover:bg-white/15 hover:text-white"
+                          className="h-6 w-6 shrink-0 text-white hover:bg-white/15 hover:text-white"
                           onClick={() => toggleProjectVisibility(project.id)}
                           title={isProjectHidden ? "프로젝트 전체 숨김 해제" : "프로젝트 전체 숨기기"}
                           aria-label={isProjectHidden ? "프로젝트 전체 숨김 해제" : "프로젝트 전체 숨기기"}
@@ -2718,15 +2724,12 @@ export function GanttView({
                             >
                               {expandedHiddenProjectIds.has(project.id) ? "-" : "+"}
                             </button>
-                            <span className="shrink-0 text-[10px] text-white/90">
-                              {isHiddenProjectLoading
-                                ? "숨김 항목 불러오는 중"
-                                : expandedHiddenProjectIds.has(project.id) ? "숨기기" : "숨긴 항목"}
+                            <span className="min-w-0 max-w-[40%] truncate text-[10px] text-white/90" title={hiddenTasksLabel}>
+                              {hiddenTasksLabel}
                             </span>
                           </>
                         )}
                       </div>
-                      <div className="min-w-0 flex-1" />
                       <div className="ml-auto flex shrink-0 items-center gap-1">
                         {canEdit && (
                           <>
@@ -2806,7 +2809,7 @@ export function GanttView({
                       />
                     )}
 
-                    <div className="relative min-w-0 flex-1 h-9 overflow-hidden">
+                    <div className="relative min-w-0 flex-1 overflow-hidden">
                       <div
                         className="relative h-full will-change-transform"
                         style={{ width: timelineWidth, transform: `translateX(-${timelineScrollLeft}px)` }}
@@ -2853,6 +2856,9 @@ export function GanttView({
                       const isParentHiddenExpanded =
                         !collapsedHiddenParentIds.has(task.id) &&
                         expandedHiddenParentIds.has(task.id)
+                      const hiddenChildLabel = loadingHiddenTaskProjectIdSet.has(task.projectId)
+                        ? "숨김 항목 불러오는 중"
+                        : isParentHiddenExpanded ? "숨기기" : "숨긴 항목"
                       const isHighlightedTask = highlightedTaskId === task.id
                       const rowBgClass = isHighlightedTask
                         ? "bg-yellow-100/70 ring-2 ring-yellow-400/80 ring-inset"
@@ -2870,10 +2876,11 @@ export function GanttView({
                         <div key={task.id} id={`task-row-${task.id}`}>
                           <div
                             className={cn(
-                              "group/task relative flex border-b border-border/50 transition-colors hover:bg-accent/5",
+                              "group/task relative box-border flex border-b border-border/50 transition-colors hover:bg-accent/5",
                               rowBgClass,
                               dragOverInfo?.taskId === task.id && "ring-1 ring-blue-300/70 ring-inset",
                             )}
+                            style={{ height: TASK_ROW_HEIGHT }}
                             onDragOver={(e) => {
                               if (!canDropOnTask(task)) return
                               e.preventDefault()
@@ -2918,7 +2925,7 @@ export function GanttView({
                             )}
                             <div
                               className={cn(
-                                "sticky left-0 z-20 flex shrink-0 items-center border-r border-border px-4 py-1.5 group-hover/task:bg-accent/10 shadow-[2px_0_5px_rgba(0,0,0,0.05)] overflow-hidden",
+                                "sticky left-0 z-20 flex shrink-0 items-center border-r border-border px-4 group-hover/task:bg-accent/10 shadow-[2px_0_5px_rgba(0,0,0,0.05)] overflow-hidden",
                                 stickyCellBgClass,
                               )}
                               style={{ width: leftPanelWidth }}
@@ -2984,10 +2991,8 @@ export function GanttView({
                                         >
                                           {isParentHiddenExpanded ? "-" : "+"}
                                         </button>
-                                        <span className="order-last mr-1 text-[10px] text-muted-foreground">
-                                          {loadingHiddenTaskProjectIdSet.has(task.projectId)
-                                            ? "숨김 항목 불러오는 중"
-                                            : isParentHiddenExpanded ? "숨기기" : "숨긴 항목"}
+                                        <span className="order-last mr-1 min-w-0 max-w-[40%] truncate text-[10px] text-muted-foreground" title={hiddenChildLabel}>
+                                          {hiddenChildLabel}
                                         </span>
                                       </>
                                     )}
@@ -3233,7 +3238,7 @@ export function GanttView({
                             {showDetailColumns && (
                               <div
                                 className={cn(
-                                  "sticky z-20 shrink-0 border-r border-border px-3 py-1 shadow-[2px_0_5px_rgba(0,0,0,0.03)] group-hover/task:bg-accent/10 overflow-hidden",
+                                  "sticky z-20 flex shrink-0 flex-col justify-center border-r border-border px-3 shadow-[2px_0_5px_rgba(0,0,0,0.03)] group-hover/task:bg-accent/10 overflow-hidden",
                                   stickyCellBgClass,
                                 )}
                                 style={{ left: leftPanelWidth, width: detailPanelWidth }}
@@ -3320,7 +3325,7 @@ export function GanttView({
                               </div>
                             )}
 
-                            <div className={cn("relative z-0 min-w-0 flex-1 h-9 overflow-hidden", timelineCellBgClass)}>
+                            <div className={cn("relative z-0 min-w-0 flex-1 overflow-hidden", timelineCellBgClass)}>
                               <div
                                 className="relative h-full will-change-transform"
                                 style={{ width: timelineWidth, transform: `translateX(-${timelineScrollLeft}px)` }}
