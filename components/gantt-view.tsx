@@ -204,6 +204,7 @@ const VIRTUAL_OVERSCAN_ROWS = 20
 const PROJECT_HEADER_ROW_BG_CLASS = "bg-blue-600/50"
 const PROJECT_NAME_BADGE_BG_CLASS = "bg-transparent text-white"
 const SUMMARY_RANGE_CLASS = "border-x-2 border-[#475569] bg-[#CBD5E1] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-[#475569]"
+const IMPORTANT_SUMMARY_RANGE_CLASS = cn(SUMMARY_RANGE_CLASS, "border-red-800 bg-red-600 after:border-red-800")
 const SUMMARY_DESKTOP_CLASS = "absolute top-1/2 flex h-4 -translate-y-1/2 items-center px-2 text-[9px] font-medium text-[#334155] select-none cursor-default"
 const HISTORY_FIELD_LABELS: Record<string, string> = {
   task: "제목",
@@ -276,10 +277,15 @@ function getMeasuredTextWidth(text: string, font: string) {
   return width
 }
 
+function isCompletedStatus(status: string): boolean {
+  const normalized = status.trim().toLowerCase()
+  return normalized === "완료" || normalized.includes("done")
+}
+
 function getStatusBarStyle(status: string): { barClass: string; textClass: string } {
   const normalized = status.trim().toLowerCase()
 
-  if (normalized === "완료" || normalized.includes("done")) {
+  if (isCompletedStatus(status)) {
     return { barClass: "bg-slate-700", textClass: "text-slate-100" }
   }
   if (normalized === "진행" || normalized.includes("progress")) {
@@ -292,6 +298,13 @@ function getStatusBarStyle(status: string): { barClass: string; textClass: strin
     return { barClass: "bg-yellow-100", textClass: "text-yellow-800" }
   }
   return { barClass: "bg-rose-100", textClass: "text-rose-700" }
+}
+
+function getTaskBarStyle(task: Pick<Task, "status" | "category">) {
+  const highlightImportant = task.category === "중요" && !isCompletedStatus(task.status)
+  return highlightImportant
+    ? { barClass: "bg-red-600", textClass: "text-white", highlightImportant }
+    : { ...getStatusBarStyle(task.status), highlightImportant }
 }
 
 function getDepthRowBgClass(depth: number): string {
@@ -2844,7 +2857,7 @@ export function GanttView({
                       const barRenderWidth = bar ? Math.max(12, bar.width - 4) : 0
                       const resizeHandleWidth = barRenderWidth <= CELL_WIDTH ? 2 : 3
                       const isTaskCollapsed = collapsedTaskIds.has(task.id)
-                      const barStyle = getStatusBarStyle(task.status)
+                      const barStyle = getTaskBarStyle(task)
                       const displayDepth = Math.min(3, Math.max(0, Math.floor(task.depth)))
                       const depthPrefix = displayDepth >= 3 ? "- " : displayDepth >= 2 ? "• " : ""
                       const depthRowBgClass = getDepthRowBgClass(displayDepth)
@@ -3357,7 +3370,11 @@ export function GanttView({
                                     role="img"
                                     aria-label={getSummaryLabel(task.task, summaryRange)}
                                     title={getSummaryLabel(task.task, summaryRange)}
-                                    className={cn(SUMMARY_DESKTOP_CLASS, SUMMARY_RANGE_CLASS)}
+                                    className={cn(
+                                      SUMMARY_DESKTOP_CLASS,
+                                      barStyle.highlightImportant ? IMPORTANT_SUMMARY_RANGE_CLASS : SUMMARY_RANGE_CLASS,
+                                      barStyle.highlightImportant && barStyle.textClass,
+                                    )}
                                     style={{
                                       left: summarySpan.startIndex * CELL_WIDTH + 2,
                                       width: (summarySpan.endIndex - summarySpan.startIndex + 1) * CELL_WIDTH - 4,
@@ -3850,7 +3867,8 @@ function MobileGanttView({
                 const displayDepth = Math.min(3, Math.max(0, Math.floor(task.depth)))
                 const depthPrefix = displayDepth >= 3 ? "- " : displayDepth >= 2 ? "• " : ""
                 const depthRowBgClass = getDepthRowBgClass(displayDepth)
-                const barStyle = getStatusBarStyle(task.status)
+                const statusStyle = getStatusBarStyle(task.status)
+                const barStyle = getTaskBarStyle(task)
                 const summaryRange = task.hasChildren && task.depth === 0 ? summaryRanges.get(task.id) : undefined
                 const summarySpan = getGanttSummaryDaySpan(summaryRange, allDays)
                 const miniBar = task.hasChildren
@@ -3966,8 +3984,8 @@ function MobileGanttView({
                         <span
                           className={cn(
                             "shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold",
-                            barStyle.barClass,
-                            barStyle.textClass,
+                            statusStyle.barClass,
+                            statusStyle.textClass,
                           )}
                         >
                           {task.status}
@@ -4020,7 +4038,12 @@ function MobileGanttView({
                           />
                         )}
                         <div
-                          className={cn("absolute bottom-0 top-0", summaryRange ? SUMMARY_RANGE_CLASS : cn("rounded-full opacity-80", barStyle.barClass))}
+                          className={cn(
+                            "absolute bottom-0 top-0",
+                            summaryRange
+                              ? barStyle.highlightImportant ? IMPORTANT_SUMMARY_RANGE_CLASS : SUMMARY_RANGE_CLASS
+                              : cn("rounded-full opacity-80", barStyle.barClass),
+                          )}
                           style={{ left: `${miniBar.leftPct}%`, width: `${miniBar.widthPct}%` }}
                         />
                       </div>
