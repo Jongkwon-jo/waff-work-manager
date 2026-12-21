@@ -4209,6 +4209,7 @@ function DateCell({ value, onChange }: { value: string; onChange: (value: string
           mode="single"
           selected={selected}
           defaultMonth={selected}
+          fixedWeeks
           locale={ko}
           formatters={{
             formatCaption: (month) => `${month.getFullYear()}년 ${month.getMonth() + 1}월`,
