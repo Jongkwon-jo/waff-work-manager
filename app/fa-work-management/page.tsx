@@ -1480,7 +1480,7 @@ export default function FaWorkManagementPage() {
     rootIds.forEach((rootId) => {
       const rootTask = taskMap.get(rootId)
       if (!rootTask) return
-      cloneSubTree(rootTask, rootTask.parentId, true)
+      cloneSubTree(rootTask, undefined, true)
     })
 
     let copiedCount = 0
@@ -1532,6 +1532,7 @@ export default function FaWorkManagementPage() {
           wroteHistory = true
           copiedCount += 1
         } catch (error) {
+          console.error("Task copy failed:", error)
           failedCount += 1
         }
       }
