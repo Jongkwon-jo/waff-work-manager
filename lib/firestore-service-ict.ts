@@ -44,6 +44,7 @@ import {
   type HistoryNotificationFilter,
 } from "./history-notification"
 import { buildTaskPersonKeys, buildTaskPersonKeysFromValues, normalizeTaskPersonKey } from "./task-person-keys"
+import { normalizeQueryDateRange, taskOverlapsQueryDateRange } from "./task-query-date-range"
 import { resolveTaskChildPresenceOnce } from "./task-child-presence"
 
 const PROJECTS_COLLECTION = "ict_projects"
@@ -750,41 +751,6 @@ export type SubscribeOptions = {
   resolveLeafStateOnce?: boolean
 }
 
-type QueryDateRange = {
-  startDate: string
-  endDate: string
-}
-
-function normalizeQueryDateRange(range?: SubscribeOptions["dateRange"]): QueryDateRange | undefined {
-  const startDate = toStringOrEmpty(range?.startDate)
-  const endDate = toStringOrEmpty(range?.endDate)
-  if (!startDate || !endDate) return undefined
-  return { startDate, endDate }
-}
-
-function parseDateOrdinal(value?: string) {
-  const text = toStringOrEmpty(value)
-  if (!text) return undefined
-  const isoMatched = text.match(/^\d{4}-(\d{2})-(\d{2})$/)
-  if (isoMatched) return Number(isoMatched[1]) * 100 + Number(isoMatched[2])
-  const koreanMatched = text.match(/^(?:\d{4}\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일$/)
-  if (koreanMatched) return Number(koreanMatched[1]) * 100 + Number(koreanMatched[2])
-  const shortMatched = text.match(/^(\d{1,2})[\/.-](\d{1,2})$/)
-  if (shortMatched) return Number(shortMatched[1]) * 100 + Number(shortMatched[2])
-  return undefined
-}
-
-function taskOverlapsQueryDateRange(task: any, range?: QueryDateRange) {
-  if (!range) return true
-  const rangeStart = parseDateOrdinal(range.startDate)
-  const rangeEnd = parseDateOrdinal(range.endDate)
-  const startDate = parseDateOrdinal(toStringOrEmpty(task?.startDate) || toStringOrEmpty(task?.endDate))
-  const endDate = parseDateOrdinal(toStringOrEmpty(task?.endDate) || toStringOrEmpty(task?.startDate))
-  if (rangeStart === undefined || rangeEnd === undefined || startDate === undefined || endDate === undefined) return false
-  if (rangeStart <= rangeEnd) return startDate <= rangeEnd && endDate >= rangeStart
-  return startDate <= rangeEnd || endDate >= rangeStart
-}
-
 function getTaskPersonKeyValues(task: any): string[] {
   const raw = task?.personKeys
   if (Array.isArray(raw)) return raw.filter((value): value is string => typeof value === "string")
@@ -1125,7 +1091,7 @@ export function subscribeProjectsWithTasksByPersonKeys(
   chunks.forEach((chunk, index) => {
     const ictConstraints: any[] = [where("personKeys", "array-contains-any", chunk)]
     if (!includeHidden) ictConstraints.push(where("isHidden", "==", false))
-    if (dateRange) ictConstraints.push(where("endDate", ">=", dateRange.startDate))
+    if (dateRange) ictConstraints.push(where("endDate", ">=", dateRange.endDateLowerBound))
     const strategyConstraints: any[] = [where("personKeys", "array-contains-any", chunk)]
     if (!includeHidden) strategyConstraints.push(where("isHidden", "==", false))
     unsubscribes.push(
@@ -1185,7 +1151,7 @@ export function subscribeProjectsWithTasksByPersonKeys(
       onSnapshot(
         query(
           collection(db, TASKS_COLLECTION),
-          where("endDate", ">=", dateRange.startDate),
+          where("endDate", ">=", dateRange.endDateLowerBound),
           ...(includeHidden ? [] : [where("isHidden", "==", false)]),
         ),
         (snapshot) => {
@@ -1197,7 +1163,7 @@ export function subscribeProjectsWithTasksByPersonKeys(
       onSnapshot(
         query(
           collection(db, STRATEGY_TASKS_COLLECTION),
-          where("endDate", ">=", dateRange.startDate),
+          where("endDate", ">=", dateRange.endDateLowerBound),
           ...(includeHidden ? [] : [where("isHidden", "==", false)]),
         ),
         (snapshot) => {
