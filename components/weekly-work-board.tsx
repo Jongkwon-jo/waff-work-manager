@@ -36,6 +36,7 @@ import {
   getTeamScopePersonsForAliases,
   isActiveDepartmentOrgPersonName,
 } from "@/lib/department-org"
+import { parseTaskDate } from "@/lib/gantt-summary"
 import { calculateManDaysBetweenDates } from "@/lib/man-days"
 import { cn, keepIfShallowEqual } from "@/lib/utils"
 import { toast } from "sonner"
@@ -174,16 +175,6 @@ function flattenLeafTasksWithAncestors(tasks: Task[], ancestors: Task[] = []): A
     if (children.length === 0) return task.isLeafInStore === true ? [{ task, ancestors }] : []
     return flattenLeafTasksWithAncestors(children, [...ancestors, task])
   })
-}
-
-function parseTaskDate(value?: string) {
-  if (!value) return undefined
-  const isoMatched = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (isoMatched) return new Date(Number(isoMatched[1]), Number(isoMatched[2]) - 1, Number(isoMatched[3]))
-  const matched = value.match(/(\d{1,2})\D+(\d{1,2})/)
-  if (!matched) return undefined
-  const year = new Date().getFullYear()
-  return new Date(year, Number(matched[1]) - 1, Number(matched[2]))
 }
 
 function parseIsoDate(value?: string) {
@@ -475,8 +466,8 @@ export function WeeklyWorkBoard({
   const weekEnd = useMemo(() => endOfWeek(currentWeekAnchor, { weekStartsOn: 1 }), [currentWeekAnchor])
   const weeklyDateRange = useMemo(
     () => ({
-      startDate: toTaskDateKey(weekStart),
-      endDate: toTaskDateKey(weekEnd),
+      startDate: toDayKey(weekStart),
+      endDate: toDayKey(weekEnd),
     }),
     [weekEnd, weekStart],
   )
